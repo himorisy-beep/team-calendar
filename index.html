@@ -7650,6 +7650,17 @@ function userTeamFilterLabel(filter){
   return ({all:'전체',linked:'연결됨',pending:'초대 대기',profile_only:'팀원만 등록',inactive:'비활성',broken:'연결 오류'})[filter] || '전체';
 }
 
+function userTeamDisplayEmail(user, invite){
+  const email = normalizeLoginEmail(user?.email) || normalizeLoginEmail(invite?.email);
+  if(email || !invite?.id) return email;
+  try{
+    const address = normalizeLoginEmail(decodeURIComponent(invite.id));
+    return address.includes('@') ? address : '';
+  }catch{
+    return '';
+  }
+}
+
 function getUserTeamRows(){
   const rows = [];
   members.forEach(member => {
@@ -7662,10 +7673,10 @@ function getUserTeamRows(){
     if(inactive){ statusKey = 'inactive'; statusLabel = '비활성'; statusCls = 'danger'; }
     else if(primaryUser){ statusKey = 'linked'; statusLabel = '연결됨'; statusCls = 'ok'; }
     else if(primaryInvite){ statusKey = 'pending'; statusLabel = '초대 대기'; statusCls = 'warn'; }
-    rows.push({ key:`member:${member.id}`, statusKey, statusLabel, statusCls, member, user:primaryUser, invite:primaryInvite, email:primaryUser?.email || primaryInvite?.email || '', role:primaryUser?.role || primaryInvite?.role || '', broken:false });
+    rows.push({ key:`member:${member.id}`, statusKey, statusLabel, statusCls, member, user:primaryUser, invite:primaryInvite, email:userTeamDisplayEmail(primaryUser, primaryInvite), role:primaryUser?.role || primaryInvite?.role || '', broken:false });
   });
-  users.filter(u => u.memberId && !mb(u.memberId)).forEach(u => rows.push({ key:`user:${u.id}`, statusKey:u.active === false ? 'inactive' : 'broken', statusLabel:u.active === false ? '비활성' : '연결 오류', statusCls:'danger', member:null, user:u, invite:null, email:u.email || '', role:u.role || '', broken:true }));
-  userInvites.filter(i => i.memberId && !mb(i.memberId)).forEach(i => rows.push({ key:`invite:${i.id}`, statusKey:i.active === false ? 'inactive' : 'broken', statusLabel:i.active === false ? '비활성 초대' : '연결 오류', statusCls:'danger', member:null, user:null, invite:i, email:i.email || decodeURIComponent(i.id || ''), role:i.role || '', broken:true }));
+  users.filter(u => u.memberId && !mb(u.memberId)).forEach(u => rows.push({ key:`user:${u.id}`, statusKey:u.active === false ? 'inactive' : 'broken', statusLabel:u.active === false ? '비활성' : '연결 오류', statusCls:'danger', member:null, user:u, invite:null, email:userTeamDisplayEmail(u, null), role:u.role || '', broken:true }));
+  userInvites.filter(i => i.memberId && !mb(i.memberId)).forEach(i => rows.push({ key:`invite:${i.id}`, statusKey:i.active === false ? 'inactive' : 'broken', statusLabel:i.active === false ? '비활성 초대' : '연결 오류', statusCls:'danger', member:null, user:null, invite:i, email:userTeamDisplayEmail(null, i), role:i.role || '', broken:true }));
   return rows.sort((a,b)=>{
     const order = {broken:0, linked:1, pending:2, profile_only:3, inactive:4};
     const ao = order[a.statusKey] ?? 9, bo = order[b.statusKey] ?? 9;
@@ -7693,7 +7704,7 @@ function renderUserTeamManageList(){
     const role = row.role ? roleLabel(row.role) : '-';
     const color = m?.color || '#9E9E9E';
     const name = m?.name || '(팀원 없음)';
-    const metaBits = [`이메일: ${email}`, `권한: ${role}`, row.user?.uid ? `UID: ${row.user.uid}` : '', row.invite?.id ? `초대: ${row.invite.id}` : '', row.broken ? `memberId: ${row.user?.memberId || row.invite?.memberId || '-'}` : ''].filter(Boolean);
+    const metaBits = [`이메일: ${email}`, `권한: ${role}`, row.user?.uid ? `UID: ${row.user.uid}` : '', row.broken ? `memberId: ${row.user?.memberId || row.invite?.memberId || '-'}` : ''].filter(Boolean);
     const inactive = row.statusKey === 'inactive';
     const actions = [];
     if(m){
