@@ -7704,7 +7704,7 @@ function renderUserTeamManageList(){
     const role = row.role ? roleLabel(row.role) : '-';
     const color = m?.color || '#9E9E9E';
     const name = m?.name || '(팀원 없음)';
-    const metaBits = [`이메일: ${email}`, `권한: ${role}`, row.user?.uid ? `UID: ${row.user.uid}` : '', row.broken ? `memberId: ${row.user?.memberId || row.invite?.memberId || '-'}` : ''].filter(Boolean);
+    const metaBits = [`이메일: ${email}`, `권한: ${role}`, row.broken ? `memberId: ${row.user?.memberId || row.invite?.memberId || '-'}` : ''].filter(Boolean);
     const inactive = row.statusKey === 'inactive';
     const actions = [];
     if(m){
