@@ -3168,21 +3168,74 @@ function mergeActivityLogsAndRefresh(){
   if(loadedCols < INITIAL_LISTENER_COUNT) checkInitLoad();
   else refreshAll();
 }
+function excludedEffortAccountMemberIds(accounts){
+  const activeIds = new Set(accounts.filter(u=>u.memberId && u.active === true).map(u=>u.memberId));
+  return new Set(accounts.filter(u=>u.memberId && u.active === false && !activeIds.has(u.memberId)).map(u=>u.memberId));
+}
+
+function effortVisibilityUpdates(memberList, accounts){
+  const excluded = excludedEffortAccountMemberIds(accounts);
+  return memberList.filter(m=>(m.effortAccountInactive === true) !== excluded.has(m.id))
+    .map(m=>({id:m.id, effortAccountInactive:excluded.has(m.id)}));
+}
+
 function startRealtimeListeners() {
   if(listenersStarted){ refreshAll(); return; }
   listenersStarted = true;
   showStatus('Firebase 동기화 중...', 'loading');
 
+  const sessionVersion = authSessionVersion;
+  const manageEffortVisibility = canManageAll();
+  let confirmedMembers = false, confirmedAccounts = false;
+  let effortSyncInFlight = false, effortSyncRequested = false;
+
+  async function syncEffortVisibility(){
+    if(sessionVersion !== authSessionVersion || !canManageAll() || !confirmedMembers || !confirmedAccounts) return;
+    if(effortSyncInFlight){ effortSyncRequested = true; return; }
+    const updates = effortVisibilityUpdates(members, users).slice(0, 400);
+    if(!updates.length) return;
+    effortSyncInFlight = true;
+    try {
+      // Share a display flag on existing member records, never account details.
+      const batch = db.batch();
+      updates.forEach(({id, effortAccountInactive})=>{
+        batch.update(db.collection('members').doc(id), {effortAccountInactive});
+      });
+      await batch.commit();
+    } catch(error) {
+      effortSyncRequested = false;
+      console.warn('Failed to synchronize member effort visibility:', error.code || 'unknown');
+    } finally {
+      effortSyncInFlight = false;
+      if(effortSyncRequested){
+        effortSyncRequested = false;
+        void syncEffortVisibility();
+      }
+    }
+  }
+
   function listen(label, query, onData){
-    const sessionVersion = authSessionVersion;
+    const tracksEffortVisibility = manageEffortVisibility && (label === 'members' || label === 'users');
     const unsubscribe = query.onSnapshot(
+      {includeMetadataChanges:tracksEffortVisibility},
       snap => {
         if(sessionVersion !== authSessionVersion) return;
         if(!['userInvites','users'].includes(label)) initialSnapshotLabels.add(label);
         markSyncOk(label);
         onData(snap);
+        if(tracksEffortVisibility){
+          const confirmed = !snap.metadata.fromCache && !snap.metadata.hasPendingWrites;
+          if(label === 'members') confirmedMembers = confirmed;
+          else confirmedAccounts = confirmed;
+          void syncEffortVisibility();
+        }
       },
-      err => { if(sessionVersion === authSessionVersion) handleSnapshotError(label, err); }
+      err => {
+        if(sessionVersion !== authSessionVersion) return;
+        if(label === 'members') confirmedMembers = false;
+        if(label === 'users') confirmedAccounts = false;
+        handleSnapshotError(label, err);
+      }
     );
     realtimeUnsubscribers.push(unsubscribe);
   }
@@ -3237,7 +3290,6 @@ function startRealtimeListeners() {
 
     listen('users', db.collection("users"), snap => {
       users = snap.docs.map(d => ({id: d.id, uid:d.id, ...d.data()}));
-      if(currentPage === 'overview' && effectiveOverviewMode() === 'members') renderMemberOverview();
       renderUserTeamManageList();
       renderSettingsDiagnostics();
     });
@@ -6802,14 +6854,11 @@ function renderMemberOverview(){
   const vm2 = members.filter(m=>!hiddenMb.has(m.id));
   if(!vm2.length){target.innerHTML='<div class="empty">멤버가 없습니다</div>';return;}
 
-  // Login status is supplementary and only available to roles already subscribed to users.
-  const activeAccountIds = new Set(users.filter(u=>u.active === true).map(u=>u.memberId));
-  const inactiveAccountIds = new Set(users.filter(u=>u.active === false).map(u=>u.memberId));
   const activeCards = [], inactiveCards = [];
   vm2.forEach(m2=>{
     const ma = assigns.filter(a=>a.memberId===m2.id && !isAssignForDeletedProject(a) && (selProj==='all'||a.projectId===selProj));
     const stats = memberManDayStats(m2.id);
-    const inactive = !isActiveMember(m2) || (inactiveAccountIds.has(m2.id) && !activeAccountIds.has(m2.id));
+    const inactive = !isActiveMember(m2) || m2.effortAccountInactive === true;
     const cards = inactive ? inactiveCards : activeCards;
     cards.push(`<div class="member-card">
       <div class="member-card-header">
