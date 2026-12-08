@@ -294,6 +294,9 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#378ADD}
 .task-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .task-dates{font-size:11px;color:var(--text2);flex-shrink:0;white-space:nowrap}
 .member-overview{display:flex;flex-direction:column;gap:10px}
+.member-overview-inactive{min-width:0;border:.5px solid var(--border);border-radius:var(--r);background:var(--bg2)}
+.member-overview-inactive>summary{cursor:pointer;padding:12px 16px;font-size:13px;font-weight:600;color:var(--text2)}
+.member-overview-inactive>.member-overview{padding:0 10px 10px}
 .member-card{background:var(--bg);border:.5px solid var(--border);border-radius:var(--r);overflow:hidden}
 .member-card-header{padding:12px 16px;display:flex;align-items:center;gap:10px;border-bottom:.5px solid var(--border)}
 .member-card-info{flex:1}
@@ -3234,6 +3237,7 @@ function startRealtimeListeners() {
 
     listen('users', db.collection("users"), snap => {
       users = snap.docs.map(d => ({id: d.id, uid:d.id, ...d.data()}));
+      if(currentPage === 'overview' && effectiveOverviewMode() === 'members') renderMemberOverview();
       renderUserTeamManageList();
       renderSettingsDiagnostics();
     });
@@ -6798,11 +6802,16 @@ function renderMemberOverview(){
   const vm2 = members.filter(m=>!hiddenMb.has(m.id));
   if(!vm2.length){target.innerHTML='<div class="empty">멤버가 없습니다</div>';return;}
 
-  let h = manDayYearControlHtml('ov-md-year') + '<div class="member-overview">';
+  // Login status is supplementary and only available to roles already subscribed to users.
+  const activeAccountIds = new Set(users.filter(u=>u.active === true).map(u=>u.memberId));
+  const inactiveAccountIds = new Set(users.filter(u=>u.active === false).map(u=>u.memberId));
+  const activeCards = [], inactiveCards = [];
   vm2.forEach(m2=>{
     const ma = assigns.filter(a=>a.memberId===m2.id && !isAssignForDeletedProject(a) && (selProj==='all'||a.projectId===selProj));
     const stats = memberManDayStats(m2.id);
-    h += `<div class="member-card">
+    const inactive = !isActiveMember(m2) || (inactiveAccountIds.has(m2.id) && !activeAccountIds.has(m2.id));
+    const cards = inactive ? inactiveCards : activeCards;
+    cards.push(`<div class="member-card">
       <div class="member-card-header">
         <span class="member-filter-dot" style="--member-color:${escapeAttr(m2.color)}" aria-hidden="true"></span>
         <div class="member-card-info">
@@ -6811,10 +6820,15 @@ function renderMemberOverview(){
         </div>
       </div>
       <div class="member-card-body">${manDaySummaryHtml(m2.id)}</div>
-    </div>`;
+    </div>`);
   });
 
-  target.innerHTML = h + '</div>';
+  const inactiveOpen = target.querySelector('.member-overview-inactive')?.open;
+  const inactiveGroup = inactiveCards.length ? `<details class="member-overview-inactive"${inactiveOpen ? ' open' : ''}>
+    <summary>비활성 멤버 (${inactiveCards.length}명)</summary>
+    <div class="member-overview">${inactiveCards.join('')}</div>
+  </details>` : '';
+  target.innerHTML = manDayYearControlHtml('ov-md-year') + `<div class="member-overview">${activeCards.join('')}${inactiveGroup}</div>`;
 }
 function renderMembersPage(){
   // Legacy members page was removed from navigation. Keep this shim so old calls reuse the current member man-day view.
