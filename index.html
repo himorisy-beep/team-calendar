@@ -1420,6 +1420,10 @@ button,
 .user-team-tabs{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px}
 .user-team-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:.5px solid var(--border)}
 .user-team-row.is-inactive{opacity:.68;filter:grayscale(.45)}
+.user-team-inactive{margin-top:8px;min-width:0;border:.5px solid var(--border);border-radius:var(--r);background:var(--bg2)}
+.user-team-inactive>summary{cursor:pointer;padding:10px 12px;font-size:13px;font-weight:600;color:var(--text2)}
+.user-team-inactive-list{padding:0 12px}
+.user-team-inactive-list>.user-team-row:last-child{border-bottom:0}
 .user-team-main{flex:1;min-width:0}
 .user-team-name{font-size:13px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .user-team-meta{font-size:11px;color:var(--text2);line-height:1.5;margin-top:2px;word-break:break-all}
@@ -7683,7 +7687,7 @@ function renderUserTeamManageList(){
   const rows = allRows.filter(r => userTeamFilter === 'all' || r.statusKey === userTeamFilter);
   countEl.textContent = `(${rows.length}/${allRows.length})`;
   if(!rows.length){ listEl.innerHTML = '<div class="empty" style="padding:12px">표시할 사용자가 없습니다</div>'; return; }
-  listEl.innerHTML = rows.map(row => {
+  const rowHtml = row => {
     const m = row.member;
     const email = row.email || '-';
     const role = row.role ? roleLabel(row.role) : '-';
@@ -7701,7 +7705,20 @@ function renderUserTeamManageList(){
       if(row.user) actions.push(`<button class="btn-danger-sm" ${uiActionAttrs([["toggleUserActive", [row.user.id, false]]], "click", false)}>계정 비활성</button>`);
     }
     return `<div class="user-team-row ${inactive?'is-inactive':''}"><span class="member-filter-dot" style="--member-color:${escapeAttr(color)};margin-top:5px" aria-hidden="true"></span><div class="user-team-main"><div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:2px"><div class="user-team-name">${escapeHtml(name)}</div><span class="status-chip ${row.statusCls}">${escapeHtml(row.statusLabel)}</span></div><div class="user-team-meta">${metaBits.map(escapeHtml).join(' · ')}</div></div><div class="user-team-actions">${actions.join('')}</div></div>`;
-  }).join('');
+  };
+  if(userTeamFilter !== 'all'){
+    listEl.innerHTML = rows.map(rowHtml).join('');
+    return;
+  }
+
+  const wasOpen = listEl.querySelector('.user-team-inactive')?.open;
+  const visibleRows = rows.filter(row=>row.statusKey !== 'inactive');
+  const inactiveRows = rows.filter(row=>row.statusKey === 'inactive');
+  const inactiveGroup = inactiveRows.length ? `<details class="user-team-inactive"${wasOpen ? ' open' : ''}>
+    <summary>비활성 사용자·팀원 (${inactiveRows.length}건)</summary>
+    <div class="user-team-inactive-list">${inactiveRows.map(rowHtml).join('')}</div>
+  </details>` : '';
+  listEl.innerHTML = visibleRows.map(rowHtml).join('') + inactiveGroup;
 }
 
 function renderMemberManageList(){ renderUserTeamManageList(); }
