@@ -380,7 +380,11 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#378ADD}
 #my-task-matrix-wrap .eisen-list{padding:2px 4px;overflow-x:hidden}
 #my-task-matrix-wrap .todo-item>.todo-cb{appearance:auto;box-sizing:border-box;width:16px;min-width:16px;height:16px;flex:0 0 16px;margin:0}
 #my-task-matrix-wrap .todo-item>.todo-cb:focus-visible{outline:2px solid #378ADD;outline-offset:1px}
-#my-task-matrix-wrap .todo-item>span{min-width:0}
+#my-task-matrix-wrap .eisen-card{container-type:inline-size}
+#my-task-matrix-wrap .matrix-task-title{flex:1;min-width:0;cursor:pointer;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@container (max-width:420px){
+  #my-task-matrix-wrap .matrix-task-title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;overflow-wrap:anywhere;line-height:1.35}
+}
 #my-task-matrix-wrap .todo-item>div{flex-shrink:0}
 #my-task-matrix-wrap .matrix-task-context{overflow-wrap:anywhere}
 .eisen-list::-webkit-scrollbar{width:6px}
@@ -4894,7 +4898,7 @@ function renderTaskMatrix(){
 
     const html = `<div class="todo-item ${isDone?'done':''}">
       <input type="checkbox" class="todo-cb" ${isDone?'checked':''} ${uiActionAttrs([["toggleTaskDone", [t.id]]], "change", false)}>
-      <span style="flex:1; cursor:pointer; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;" title="클릭하여 상세 보기" ${uiActionAttrs([["showTask", [t.id]]], "click", false)}>${od ? '<span style="color:#D85A30;font-weight:600;">[지연]</span> ' : ''}${escapeHtml(t.title || '')}</span>
+      <span class="matrix-task-title" title="클릭하여 상세 보기" ${uiActionAttrs([["showTask", [t.id]]], "click", false)}>${od ? '<span style="color:#D85A30;font-weight:600;">[지연]</span> ' : ''}${escapeHtml(t.title || '')}</span>
       <div style="display:flex; gap:8px; align-items:center;">
         <span style="font-size:11px;color:var(--text3);white-space:nowrap">${fmtDate(t.end)}</span>
         <button class="todo-del" style="font-size:11px; color:var(--text2)" ${uiActionAttrs([["openEditTask", [t.id]]], "click", false)}>수정</button>
