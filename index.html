@@ -181,7 +181,12 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#378ADD}
 .monthly-work-nav input{width:auto;max-width:100%;min-width:0;margin:0}
 .monthly-work-note{font-size:12px;color:var(--text2);line-height:1.5;margin:10px 0}
 .monthly-work-record .my-task-list-meta{white-space:normal;overflow-wrap:anywhere;line-height:1.45}
-.monthly-work-title{display:block;background:none;border:0;padding:0;max-width:100%;font:inherit;font-weight:700;color:var(--text);text-align:left;overflow-wrap:anywhere;cursor:pointer}
+#my-monthly-work-wrap .monthly-work-title{display:block;background:none;border:0;padding:0;max-width:100%;font-family:inherit;font-size:12px;font-weight:600;line-height:1.4;color:var(--text);text-align:left;overflow-wrap:anywhere;cursor:pointer}
+.monthly-work-filters{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin-top:10px}
+.monthly-work-record{padding:8px 0}
+.monthly-work-record>.tag{flex:0 1 auto;max-width:40%;white-space:normal;overflow-wrap:anywhere}
+.monthly-work-group+.monthly-work-group{margin-top:12px}
+.monthly-work-group-title{background:var(--bg2);padding:6px 8px;border-radius:var(--r-sm);font-size:12px;font-weight:700;overflow-wrap:anywhere}
 .monthly-work-title:hover{text-decoration:underline}
 .my-task-list{display:flex;flex-direction:column}
 .my-task-list-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:.5px solid var(--border)}
@@ -2013,7 +2018,12 @@ html[data-theme="dark"] .project-danger-zone .btn-danger-sm{background:transpare
         </div>
         <button type="button" class="btn btn-secondary btn-sm" id="monthly-work-export" onclick="exportMonthlyWorkCSV()">CSV 다운로드</button>
       </div>
-      <div class="monthly-work-note">선택한 달에 업무 기간이 겹치거나 완료된 내 담당 업무입니다. 날짜가 모두 비어 있으면 등록일을 기준으로 표시합니다.</div>
+      <div class="monthly-work-filters">
+        <label class="header-check"><input class="header-check-input" id="monthly-work-completed" type="checkbox" onchange="renderMonthlyWork()">완료 업무만</label>
+        <label class="header-check"><input class="header-check-input" id="monthly-work-group" type="checkbox" onchange="renderMonthlyWork()">사업·제안별</label>
+        <label class="header-check"><input class="header-check-input" id="monthly-work-events" type="checkbox" onchange="renderMonthlyWork()">공유 일정 포함</label>
+      </div>
+      <div class="monthly-work-note" id="monthly-work-note"></div>
       <div id="monthly-work-summary" class="card-title" aria-live="polite"></div>
       <div id="monthly-work-list" class="my-task-list"></div>
     </div>
@@ -6976,9 +6986,66 @@ function monthlyWorkRows(taskList, memberId, month){
     const created = !start && !deadline && !done ? datePartValue(t.createdAt) : '';
     if(!periodsOverlap && !dayInMonth(done) && !dayInMonth(created)) return;
     const sortDate = dayInMonth(done) ? done : (from && from > month+'-01' ? from : created || month+'-01');
-    rows.push({id:t.id, title:t.title || '제목 없음', context:taskContextLabel(t), start, deadline, done, created, status:normalizeTaskStatus(t.status), sortDate});
+    rows.push({kind:'task', id:t.id, title:t.title || '제목 없음', ...monthlyWorkContext(t), start, deadline, done, created, status:normalizeTaskStatus(t.status), sortDate});
   });
   return rows.sort((a,b)=>a.sortDate.localeCompare(b.sortDate) || a.title.localeCompare(b.title, 'ko'));
+}
+
+function monthlyWorkContext(record){
+  if(record.proposal) return {group:'proposal:'+record.proposal, context:'제안: '+(pr(record.proposal)?.name || '제안명 없음')};
+  if(record.project) return {group:'project:'+record.project, context:'사업: '+(pj(record.project)?.name || '사업명 없음')};
+  return {group:'none', context:'연결 없음'};
+}
+
+function monthlySharedEventRows(eventList, memberId, month){
+  if(!memberId || !validMonthlyWorkMonth(month)) return [];
+  const rows = [];
+  eventList.forEach(event=>{
+    if(event.who !== memberId || event.public !== true || isPrivatePersonal(event) || isEventForDeletedProject(event)) return;
+    const start = datePartValue(event.start);
+    const end = datePartValue(event.end || event.start);
+    if(!start || end < start || start.slice(0,7) > month || end.slice(0,7) < month) return;
+    const withTime = (day, value)=>[day, fmtTimeOnly(value)].filter(Boolean).join(' ');
+    rows.push({kind:'event', id:event.id, title:event.title || '제목 없음', ...monthlyWorkContext(event),
+      start:withTime(start, event.start), deadline:withTime(end, event.end), done:'', created:'',
+      status:[TL[event.type] || '일정', event.subtype].filter(Boolean).join(' · '),
+      sortDate:start < month+'-01' ? month+'-01' : start});
+  });
+  return rows;
+}
+
+function monthlyWorkSections(taskList, eventList, memberId, month, options){
+  const work = monthlyWorkRows(taskList, memberId, month)
+    .filter(row=>!options.completed || row.status === '완료');
+  const schedules = options.events ? monthlySharedEventRows(eventList, memberId, month) : [];
+  const rows = work.concat(schedules).sort((a,b)=>a.sortDate.localeCompare(b.sortDate) || a.title.localeCompare(b.title, 'ko'));
+  if(!options.group) return [{rows}];
+  const groups = new Map();
+  rows.forEach(row=>{
+    if(!groups.has(row.group)) groups.set(row.group,{key:row.group, label:row.context, rows:[]});
+    groups.get(row.group).rows.push(row);
+  });
+  return [...groups.values()].sort((a,b)=>(a.key==='none')-(b.key==='none') || a.label.localeCompare(b.label,'ko'));
+}
+
+function monthlyWorkOptions(){
+  const checked = id=>document.getElementById('monthly-work-'+id)?.checked === true;
+  return {completed:checked('completed'), group:checked('group'), events:checked('events')};
+}
+
+function monthlyWorkRecordHtml(row, grouped){
+  const isEvent = row.kind === 'event';
+  const dates = [
+    row.start && '시작 '+row.start,
+    row.deadline && (isEvent ? '종료 ' : '마감 ')+row.deadline,
+    row.done && '완료 '+row.done,
+    row.created && '등록 '+row.created
+  ].filter(Boolean);
+  const meta = (grouped ? dates : [row.context,...dates]).join(' · ');
+  return '<div class="my-task-list-row monthly-work-record"><div class="my-task-list-main">'
+    + '<button type="button" class="monthly-work-title" '+uiActionAttrs([[isEvent ? 'showEv' : 'showTask',[row.id]]], 'click', false)+'>'+escapeHtml(row.title)+'</button>'
+    + '<div class="my-task-list-meta">'+escapeHtml(meta)+'</div></div>'
+    + '<span class="tag '+(isEvent ? 'tag-sub' : (STATUS_TAG[row.status] || 'tag-sub'))+'">'+escapeHtml((isEvent ? '일정 · ' : '')+row.status)+'</span></div>';
 }
 
 function renderMonthlyWork(){
@@ -6986,36 +7053,41 @@ function renderMonthlyWork(){
   const panel = document.getElementById('monthly-work-list');
   const summary = document.getElementById('monthly-work-summary');
   const download = document.getElementById('monthly-work-export');
-  if(!input || !panel || !summary || !download || !isMemberUser()) return;
+  const note = document.getElementById('monthly-work-note');
+  if(!input || !panel || !summary || !download || !note || !isMemberUser()) return;
   if(input.value !== monthlyWorkMonth) input.value = monthlyWorkMonth;
-  const rows = monthlyWorkRows(tasks, selfId, monthlyWorkMonth);
-  const completed = rows.filter(row=>row.status === '완료').length;
+  const options = monthlyWorkOptions();
+  const sections = monthlyWorkSections(tasks, events, selfId, monthlyWorkMonth, options);
+  const rows = sections.flatMap(section=>section.rows);
+  const work = rows.filter(row=>row.kind === 'task');
+  const completed = work.filter(row=>row.status === '완료').length;
   download.disabled = !rows.length;
-  summary.textContent = '총 '+rows.length+'건 · 현재 완료 '+completed+'건';
-  panel.innerHTML = rows.map(row=>{
-    const dates = [
-      row.start && '시작 '+row.start,
-      row.deadline && '마감 '+row.deadline,
-      row.done && '완료 '+row.done,
-      row.created && '등록 '+row.created
-    ].filter(Boolean).join(' · ');
-    return '<div class="my-task-list-row monthly-work-record"><div class="my-task-list-main">'
-      + '<button type="button" class="monthly-work-title" '+uiActionAttrs([['showTask',[row.id]]], 'click', false)+'>'+escapeHtml(row.title)+'</button>'
-      + '<div class="my-task-list-meta">'+escapeHtml(row.context)+(dates ? ' · '+escapeHtml(dates) : '')+'</div></div>'
-      + '<span class="tag '+(STATUS_TAG[row.status] || 'tag-sub')+'">'+escapeHtml(row.status)+'</span></div>';
-  }).join('') || '<div class="empty">선택한 달에 해당하는 업무가 없습니다</div>';
+  note.textContent = (options.completed ? '선택한 달의 내 업무 중 현재 완료 상태인 항목입니다.' : '업무 기간이 선택한 달에 걸치거나 그달에 완료한 내 업무입니다. 날짜가 없으면 등록일을 기준으로 봅니다.')
+    + (options.events ? ' 비공개·개인 일정을 제외한 내 공유 일정만 포함합니다.' : '');
+  summary.textContent = '업무 '+work.length+'건 · 완료 '+completed+'건'
+    + (options.events ? ' · 공유 일정 '+(rows.length-work.length)+'건' : '');
+  panel.innerHTML = rows.length ? sections.map(section=>{
+    const content = section.rows.map(row=>monthlyWorkRecordHtml(row, options.group)).join('');
+    return options.group ? '<section class="monthly-work-group"><div class="monthly-work-group-title">'+escapeHtml(section.label)+' · '+section.rows.length+'건</div>'+content+'</section>' : content;
+  }).join('') : '<div class="empty">선택한 조건에 해당하는 기록이 없습니다</div>';
 }
 
 function exportMonthlyWorkCSV(){
   if(!isMemberUser() || !selfId) return;
-  const rows = monthlyWorkRows(tasks, selfId, monthlyWorkMonth);
+  const options = monthlyWorkOptions();
+  const rows = monthlyWorkSections(tasks, events, selfId, monthlyWorkMonth, options).flatMap(section=>section.rows);
   if(!rows.length) return;
-  const headers = ['업무','연결 사업·제안','시작일','마감일','완료일','등록일(기간 미지정)','현재 상태'];
+  const headers = options.events
+    ? ['구분','제목','연결 사업·제안','시작','마감·종료','완료일','등록일(기간 미지정)','업무 상태·일정 유형']
+    : ['업무','연결 사업·제안','시작일','마감일','완료일','등록일(기간 미지정)','현재 상태'];
   const safeCell = value => /^[\s\uFEFF]*[=+@-]|^[\t\r\n]/.test(value) ? "'"+value : value;
-  const csvRows = rows.map(row=>Object.fromEntries([
-    row.title,row.context,row.start,row.deadline,row.done,row.created,row.status
-  ].map((value,i)=>[headers[i],safeCell(value)])));
-  downloadTextFile('내_업무_'+monthlyWorkMonth+'.csv', rowsToCSV(csvRows,headers), 'text/csv;charset=utf-8');
+  const csvRows = rows.map(row=>{
+    const values = [row.title,row.context,row.start,row.deadline,row.done,row.created,row.status];
+    if(options.events) values.unshift(row.kind === 'event' ? '일정' : '업무');
+    return Object.fromEntries(values.map((value,i)=>[headers[i],safeCell(value)]));
+  });
+  const filename = options.events ? '내_업무와_일정_' : '내_업무_';
+  downloadTextFile(filename+monthlyWorkMonth+'.csv', rowsToCSV(csvRows,headers), 'text/csv;charset=utf-8');
 }
 
 function renderPersonalCurrentView(){
