@@ -176,7 +176,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#378ADD}
 .personal-work-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
 .personal-work-view-tabs{display:flex;align-items:center;gap:6px}
 .personal-work-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
-.monthly-work-controls,.monthly-work-nav{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.monthly-work-controls,.monthly-work-nav,.monthly-work-downloads{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 .monthly-work-controls{justify-content:space-between;gap:10px}
 .monthly-work-nav input{width:auto;max-width:100%;min-width:0;margin:0}
 .monthly-work-note{font-size:12px;color:var(--text2);line-height:1.5;margin:10px 0}
@@ -185,6 +185,8 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#378ADD}
 .monthly-work-filters{display:flex;align-items:center;flex-wrap:wrap;gap:6px 14px;margin-top:10px}
 .monthly-work-record{padding:8px 0}
 .monthly-work-record>.tag{flex:0 1 auto;max-width:40%;white-space:normal;overflow-wrap:anywhere}
+.monthly-work-carryover{display:inline-block;color:var(--text2);background:var(--bg2);border-radius:var(--r-sm);padding:2px 5px;margin-left:5px;font-size:10px;white-space:nowrap}
+.monthly-work-filters select{width:auto;max-width:100%;margin:0;font-size:12px}
 .monthly-work-group+.monthly-work-group{margin-top:12px}
 .monthly-work-group-title{background:var(--bg2);padding:6px 8px;border-radius:var(--r-sm);font-size:12px;font-weight:700;overflow-wrap:anywhere}
 .monthly-work-title:hover{text-decoration:underline}
@@ -2016,10 +2018,17 @@ html[data-theme="dark"] .project-danger-zone .btn-danger-sm{background:transpare
           <input type="month" id="monthly-work-month" aria-label="업무 기록 조회 월" placeholder="YYYY-MM" onchange="setMonthlyWorkMonth(this.value)">
           <button type="button" class="btn btn-secondary btn-sm" aria-label="다음 달" onclick="shiftMonthlyWorkMonth(1)">›</button>
         </div>
-        <button type="button" class="btn btn-secondary btn-sm" id="monthly-work-export" onclick="exportMonthlyWorkCSV()">CSV 다운로드</button>
+        <div class="monthly-work-downloads">
+          <button type="button" class="btn btn-secondary btn-sm" id="monthly-work-export" onclick="exportMonthlyWorkCSV()">CSV 다운로드</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="monthly-work-report" onclick="exportMonthlyWorkCSV(true)">완료 보고 CSV</button>
+        </div>
       </div>
       <div class="monthly-work-filters">
-        <label class="header-check"><input class="header-check-input" id="monthly-work-completed" type="checkbox" onchange="renderMonthlyWork()">완료 업무만</label>
+        <select id="monthly-work-status" aria-label="월간 업무 상태 필터" onchange="renderMonthlyWork()">
+          <option value="all">전체 업무</option>
+          <option value="completed">완료 업무만</option>
+          <option value="this-month">이달에 완료</option>
+        </select>
         <label class="header-check"><input class="header-check-input" id="monthly-work-group" type="checkbox" onchange="renderMonthlyWork()">사업·제안별</label>
         <label class="header-check"><input class="header-check-input" id="monthly-work-events" type="checkbox" onchange="renderMonthlyWork()">공유 일정 포함</label>
       </div>
@@ -6983,10 +6992,13 @@ function monthlyWorkRows(taskList, memberId, month){
     const from = start || deadline;
     const to = deadline || start;
     const periodsOverlap = from && to && to >= from && from.slice(0,7) <= month && to.slice(0,7) >= month;
-    const created = !start && !deadline && !done ? datePartValue(t.createdAt) : '';
-    if(!periodsOverlap && !dayInMonth(done) && !dayInMonth(created)) return;
-    const sortDate = dayInMonth(done) ? done : (from && from > month+'-01' ? from : created || month+'-01');
-    rows.push({kind:'task', id:t.id, title:t.title || '제목 없음', ...monthlyWorkContext(t), start, deadline, done, created, status:normalizeTaskStatus(t.status), sortDate});
+    const created = !from ? datePartValue(t.createdAt) : '';
+    const doneThisMonth = dayInMonth(done);
+    if(!periodsOverlap && !doneThisMonth && !(!done && dayInMonth(created))) return;
+    const firstDate = from || created;
+    const carryover = doneThisMonth && !!firstDate && firstDate < month+'-01';
+    const sortDate = doneThisMonth ? done : (from && from > month+'-01' ? from : created || month+'-01');
+    rows.push({kind:'task', id:t.id, title:t.title || '제목 없음', ...monthlyWorkContext(t), start, deadline, done, created, doneThisMonth, carryover, status:normalizeTaskStatus(t.status), sortDate});
   });
   return rows.sort((a,b)=>a.sortDate.localeCompare(b.sortDate) || a.title.localeCompare(b.title, 'ko'));
 }
@@ -7016,7 +7028,7 @@ function monthlySharedEventRows(eventList, memberId, month){
 
 function monthlyWorkSections(taskList, eventList, memberId, month, options){
   const work = monthlyWorkRows(taskList, memberId, month)
-    .filter(row=>!options.completed || row.status === '완료');
+    .filter(row=> options.status === 'this-month' ? row.doneThisMonth : options.status !== 'completed' || row.status === '완료');
   const schedules = options.events ? monthlySharedEventRows(eventList, memberId, month) : [];
   const rows = work.concat(schedules).sort((a,b)=>a.sortDate.localeCompare(b.sortDate) || a.title.localeCompare(b.title, 'ko'));
   if(!options.group) return [{rows}];
@@ -7030,7 +7042,8 @@ function monthlyWorkSections(taskList, eventList, memberId, month, options){
 
 function monthlyWorkOptions(){
   const checked = id=>document.getElementById('monthly-work-'+id)?.checked === true;
-  return {completed:checked('completed'), group:checked('group'), events:checked('events')};
+  const status = document.getElementById('monthly-work-status')?.value;
+  return {status:status || 'all', group:checked('group'), events:checked('events')};
 }
 
 function monthlyWorkRecordHtml(row, grouped){
@@ -7044,7 +7057,8 @@ function monthlyWorkRecordHtml(row, grouped){
   const meta = (grouped ? dates : [row.context,...dates]).join(' · ');
   return '<div class="my-task-list-row monthly-work-record"><div class="my-task-list-main">'
     + '<button type="button" class="monthly-work-title" '+uiActionAttrs([[isEvent ? 'showEv' : 'showTask',[row.id]]], 'click', false)+'>'+escapeHtml(row.title)+'</button>'
-    + '<div class="my-task-list-meta">'+escapeHtml(meta)+'</div></div>'
+    + '<div class="my-task-list-meta">'+escapeHtml(meta)
+    + (row.carryover ? '<span class="monthly-work-carryover">이월 완료</span>' : '')+'</div></div>'
     + '<span class="tag '+(isEvent ? 'tag-sub' : (STATUS_TAG[row.status] || 'tag-sub'))+'">'+escapeHtml((isEvent ? '일정 · ' : '')+row.status)+'</span></div>';
 }
 
@@ -7054,7 +7068,8 @@ function renderMonthlyWork(){
   const summary = document.getElementById('monthly-work-summary');
   const download = document.getElementById('monthly-work-export');
   const note = document.getElementById('monthly-work-note');
-  if(!input || !panel || !summary || !download || !note || !isMemberUser()) return;
+  const report = document.getElementById('monthly-work-report');
+  if(!input || !panel || !summary || !download || !note || !report || !isMemberUser()) return;
   if(input.value !== monthlyWorkMonth) input.value = monthlyWorkMonth;
   const options = monthlyWorkOptions();
   const sections = monthlyWorkSections(tasks, events, selfId, monthlyWorkMonth, options);
@@ -7062,31 +7077,41 @@ function renderMonthlyWork(){
   const work = rows.filter(row=>row.kind === 'task');
   const completed = work.filter(row=>row.status === '완료').length;
   download.disabled = !rows.length;
-  note.textContent = (options.completed ? '선택한 달의 내 업무 중 현재 완료 상태인 항목입니다.' : '업무 기간이 선택한 달에 걸치거나 그달에 완료한 내 업무입니다. 날짜가 없으면 등록일을 기준으로 봅니다.')
+  const carried = work.filter(row=>row.carryover).length;
+  const schedules = rows.length-work.length;
+  report.disabled = !work.some(row=>row.doneThisMonth) && !schedules;
+  const notes = {
+    all:'업무 기간이 선택한 달에 걸치거나 그달에 완료한 내 업무입니다. 날짜가 없으면 등록일을 기준으로 봅니다.',
+    completed:'선택한 달의 내 업무 중 현재 완료 상태인 항목입니다.',
+    'this-month':'실제 완료일이 선택한 달인 내 업무입니다.'
+  };
+  note.textContent = (notes[options.status] || notes.all)
     + (options.events ? ' 비공개·개인 일정을 제외한 내 공유 일정만 포함합니다.' : '');
-  summary.textContent = '업무 '+work.length+'건 · 완료 '+completed+'건'
-    + (options.events ? ' · 공유 일정 '+(rows.length-work.length)+'건' : '');
+  summary.textContent = '업무 '+work.length+'건 · '+(options.status === 'this-month' ? '이달 완료 ' : '완료 ')+completed+'건'
+    + (carried ? ' · 이월 완료 '+carried+'건' : '')
+    + (options.events ? ' · 공유 일정 '+schedules+'건' : '');
   panel.innerHTML = rows.length ? sections.map(section=>{
     const content = section.rows.map(row=>monthlyWorkRecordHtml(row, options.group)).join('');
     return options.group ? '<section class="monthly-work-group"><div class="monthly-work-group-title">'+escapeHtml(section.label)+' · '+section.rows.length+'건</div>'+content+'</section>' : content;
   }).join('') : '<div class="empty">선택한 조건에 해당하는 기록이 없습니다</div>';
 }
 
-function exportMonthlyWorkCSV(){
+function exportMonthlyWorkCSV(report = false){
   if(!isMemberUser() || !selfId) return;
   const options = monthlyWorkOptions();
+  if(report) options.status = 'this-month';
   const rows = monthlyWorkSections(tasks, events, selfId, monthlyWorkMonth, options).flatMap(section=>section.rows);
   if(!rows.length) return;
   const headers = options.events
-    ? ['구분','제목','연결 사업·제안','시작','마감·종료','완료일','등록일(기간 미지정)','업무 상태·일정 유형']
-    : ['업무','연결 사업·제안','시작일','마감일','완료일','등록일(기간 미지정)','현재 상태'];
+    ? ['구분','제목','연결 사업·제안','시작','마감·종료','완료일','등록일(기간 미지정)','업무 상태·일정 유형','이월 여부']
+    : ['업무','연결 사업·제안','시작일','마감일','완료일','등록일(기간 미지정)','현재 상태','이월 여부'];
   const safeCell = value => /^[\s\uFEFF]*[=+@-]|^[\t\r\n]/.test(value) ? "'"+value : value;
   const csvRows = rows.map(row=>{
-    const values = [row.title,row.context,row.start,row.deadline,row.done,row.created,row.status];
+    const values = [row.title,row.context,row.start,row.deadline,row.done,row.created,row.status,row.carryover ? '이월 완료' : ''];
     if(options.events) values.unshift(row.kind === 'event' ? '일정' : '업무');
     return Object.fromEntries(values.map((value,i)=>[headers[i],safeCell(value)]));
   });
-  const filename = options.events ? '내_업무와_일정_' : '내_업무_';
+  const filename = report ? (options.events ? '월간_완료_보고_일정포함_' : '월간_완료_보고_') : (options.events ? '내_업무와_일정_' : '내_업무_');
   downloadTextFile(filename+monthlyWorkMonth+'.csv', rowsToCSV(csvRows,headers), 'text/csv;charset=utf-8');
 }
 
