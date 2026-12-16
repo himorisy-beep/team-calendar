@@ -377,6 +377,12 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#378ADD}
 .task-form-help{font-size:9px;color:var(--text3);opacity:.76;line-height:1.4;margin-top:4px;font-weight:400}
 .privacy-help{font-size:9.5px;color:var(--text3);opacity:.82;line-height:1.4;margin:-3px 0 9px;font-weight:600}
 .eisen-list{display:flex;flex-direction:column;gap:4px;overflow:auto;padding-right:4px}
+#my-task-matrix-wrap .eisen-list{padding:2px 4px;overflow-x:hidden}
+#my-task-matrix-wrap .todo-item>.todo-cb{appearance:auto;box-sizing:border-box;width:16px;min-width:16px;height:16px;flex:0 0 16px;margin:0}
+#my-task-matrix-wrap .todo-item>.todo-cb:focus-visible{outline:2px solid #378ADD;outline-offset:1px}
+#my-task-matrix-wrap .todo-item>span{min-width:0}
+#my-task-matrix-wrap .todo-item>div{flex-shrink:0}
+#my-task-matrix-wrap .matrix-task-context{overflow-wrap:anywhere}
 .eisen-list::-webkit-scrollbar{width:6px}
 .eisen-list::-webkit-scrollbar-thumb{background:var(--border2);border-radius:8px}
 @media(max-width:900px){
@@ -4895,7 +4901,7 @@ function renderTaskMatrix(){
         <button class="todo-del" ${uiActionAttrs([["deleteTask", [t.id]]], "click", false)}>✕</button>
       </div>
     </div>
-    ${context ? `<div style="font-size:11px;color:var(--text3);margin:-2px 0 5px 24px">${escapeHtml(context)}</div>` : ''}`;
+    ${context ? `<div class="matrix-task-context" style="font-size:11px;color:var(--text3);margin:-2px 0 5px 24px">${escapeHtml(context)}</div>` : ''}`;
 
     buckets[type] += html;
   });
