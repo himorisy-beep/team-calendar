@@ -176,6 +176,13 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#378ADD}
 .personal-work-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
 .personal-work-view-tabs{display:flex;align-items:center;gap:6px}
 .personal-work-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.monthly-work-controls,.monthly-work-nav{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.monthly-work-controls{justify-content:space-between;gap:10px}
+.monthly-work-nav input{width:auto;max-width:100%;min-width:0;margin:0}
+.monthly-work-note{font-size:12px;color:var(--text2);line-height:1.5;margin:10px 0}
+.monthly-work-record .my-task-list-meta{white-space:normal;overflow-wrap:anywhere;line-height:1.45}
+.monthly-work-title{display:block;background:none;border:0;padding:0;max-width:100%;font:inherit;font-weight:700;color:var(--text);text-align:left;overflow-wrap:anywhere;cursor:pointer}
+.monthly-work-title:hover{text-decoration:underline}
 .my-task-list{display:flex;flex-direction:column}
 .my-task-list-row{display:flex;align-items:center;gap:10px;padding:10px 0;border-bottom:.5px solid var(--border)}
 .my-task-list-row:last-child{border-bottom:none}
@@ -213,7 +220,8 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#378ADD}
   #page-personal .personal-tab-row .chip,
   #page-personal .personal-tab-row .btn{width:100%;min-width:0;padding:7px 4px;font-size:12px;line-height:1.2;border-radius:12px;white-space:nowrap;text-align:center;justify-content:center}
   #page-personal .personal-work-toolbar{display:block;margin-bottom:10px}
-  #page-personal .personal-work-view-tabs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;width:100%}
+  #page-personal .personal-work-view-tabs{display:flex;gap:6px;width:100%}
+  #page-personal .personal-work-view-tabs .chip{flex:1;min-width:0}
   #page-personal .personal-work-view-tabs .chip{width:100%;text-align:center;justify-content:center}
   #page-personal .personal-work-actions{margin-top:8px;justify-content:space-between;gap:6px}
   #page-personal .personal-work-actions .header-check{margin-right:auto}
@@ -1954,9 +1962,10 @@ html[data-theme="dark"] .project-danger-zone .btn-danger-sm{background:transpare
       <div class="personal-work-view-tabs" aria-label="내 업무 보기 방식">
         <button class="chip active" id="pw-list" onclick="setPersonalWorkView('list')">목록</button>
         <button class="chip" id="pw-matrix" onclick="setPersonalWorkView('matrix')">매트릭스</button>
+        <button type="button" class="chip writer-only" id="pw-monthly" onclick="setPersonalWorkView('monthly')">월간 기록</button>
       </div>
       <div class="personal-work-actions">
-        <label class="header-check">
+        <label class="header-check" id="personal-hide-done-wrap">
           <input class="header-check-input" type="checkbox" id="todo-hide-done" onchange="toggleHideDone(this.checked)"><span class="label-desktop">완료된 업무·메모 숨기기</span><span class="label-mobile">완료 숨김</span>
         </label>
         <button class="btn btn-primary btn-sm" onclick="openAddTask()"><span class="label-desktop">+ 업무 추가</span><span class="label-mobile">+ 추가</span></button>
@@ -1995,7 +2004,21 @@ html[data-theme="dark"] .project-danger-zone .btn-danger-sm{background:transpare
       </div>
     </div>
 
-    <div class="card" style="margin-top:14px">
+    <div class="card" id="my-monthly-work-wrap" style="display:none">
+      <div class="monthly-work-controls">
+        <div class="monthly-work-nav">
+          <button type="button" class="btn btn-secondary btn-sm" aria-label="이전 달" onclick="shiftMonthlyWorkMonth(-1)">‹</button>
+          <input type="month" id="monthly-work-month" aria-label="업무 기록 조회 월" placeholder="YYYY-MM" onchange="setMonthlyWorkMonth(this.value)">
+          <button type="button" class="btn btn-secondary btn-sm" aria-label="다음 달" onclick="shiftMonthlyWorkMonth(1)">›</button>
+        </div>
+        <button type="button" class="btn btn-secondary btn-sm" id="monthly-work-export" onclick="exportMonthlyWorkCSV()">CSV 다운로드</button>
+      </div>
+      <div class="monthly-work-note">선택한 달에 업무 기간이 겹치거나 완료된 내 담당 업무입니다. 날짜가 모두 비어 있으면 등록일을 기준으로 표시합니다.</div>
+      <div id="monthly-work-summary" class="card-title" aria-live="polite"></div>
+      <div id="monthly-work-list" class="my-task-list"></div>
+    </div>
+
+    <div class="card" id="personal-memos-wrap" style="margin-top:14px">
       <div class="card-title">개인 메모</div>
       <div class="privacy-help">개인 메모는 본인에게만 표시됩니다.</div>
       <input type="text" id="memo-in" placeholder="+ 사업과 무관한 간단 메모 추가 (Enter)" style="margin-bottom:12px" onkeypress="if(event.key==='Enter') addMemo(this.value)">
@@ -2137,11 +2160,12 @@ let vm = ['cal','list'].includes(ls('calendarView')) ? ls('calendarView') : 'cal
     ovMode = ['board','table','gantt','members'].includes(ls('overviewMode')) ? ls('overviewMode') : 'board',
     pFilter = ['all','public','private'].includes(ls('personalFilter')) ? ls('personalFilter') : 'all',
     pvMode = 'projects',
-    personalWorkView = ['list','matrix'].includes(ls('personalWorkView')) ? ls('personalWorkView') : 'list',
+    personalWorkView = ['list','matrix','monthly'].includes(ls('personalWorkView')) ? ls('personalWorkView') : 'list',
     calListMode = ['window','all'].includes(ls('calendarListMode')) ? ls('calendarListMode') : 'window';
 let hideCompletedPersonalProjects = ls('personalHideCompletedProjects') !== 'N'; 
 let calScope = ['all','mine'].includes(ls('calendarScope')) ? ls('calendarScope') : 'all';
 const today = new Date(); 
+let monthlyWorkMonth = fmtDateFull(today).slice(0,7);
 let editingEventId = null; 
 let editingProposalId = null;
 let curY = today.getFullYear(), curM = today.getMonth(); 
@@ -6895,7 +6919,7 @@ function setPV(mode){
 }
 
 function setPersonalWorkView(view){
-  personalWorkView = view === 'matrix' ? 'matrix' : 'list';
+  personalWorkView = ['list','matrix','monthly'].includes(view) ? view : 'list';
   ls('personalWorkView', personalWorkView);
   renderPersonalWorkView();
 }
@@ -6903,17 +6927,95 @@ function setPersonalWorkView(view){
 function renderPersonalWorkView(){
   const listWrap = document.getElementById('my-task-list-wrap');
   const matrixWrap = document.getElementById('my-task-matrix-wrap');
-  const listBtn = document.getElementById('pw-list');
-  const matrixBtn = document.getElementById('pw-matrix');
-
-  if(listBtn) listBtn.classList.toggle('active', personalWorkView === 'list');
-  if(matrixBtn) matrixBtn.classList.toggle('active', personalWorkView === 'matrix');
-  if(listWrap) listWrap.style.display = personalWorkView === 'list' ? 'block' : 'none';
-  if(matrixWrap) matrixWrap.style.display = personalWorkView === 'matrix' ? 'block' : 'none';
+  const view = personalWorkView === 'monthly' && !isMemberUser() ? 'list' : personalWorkView;
+  ['list','matrix','monthly'].forEach(key=>{
+    const button = document.getElementById('pw-'+key);
+    if(button){ button.classList.toggle('active', view === key); button.setAttribute('aria-pressed', String(view === key)); }
+  });
+  if(listWrap) listWrap.style.display = view === 'list' ? 'block' : 'none';
+  if(matrixWrap) matrixWrap.style.display = view === 'matrix' ? 'block' : 'none';
+  const monthlyWrap = document.getElementById('my-monthly-work-wrap');
+  const memoWrap = document.getElementById('personal-memos-wrap');
+  const hideDoneWrap = document.getElementById('personal-hide-done-wrap');
+  if(monthlyWrap) monthlyWrap.style.display = view === 'monthly' ? 'block' : 'none';
+  if(memoWrap) memoWrap.style.display = view === 'monthly' ? 'none' : '';
+  if(hideDoneWrap) hideDoneWrap.style.display = view === 'monthly' ? 'none' : '';
+  if(view === 'monthly'){ renderMonthlyWork(); return; }
 
   renderMyTaskList();
   renderTaskMatrix();
   renderPersonalMemos();
+}
+
+function validMonthlyWorkMonth(value){
+  return /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(String(value || ''));
+}
+
+function setMonthlyWorkMonth(value){
+  if(validMonthlyWorkMonth(value)) monthlyWorkMonth = value;
+  renderMonthlyWork();
+}
+
+function shiftMonthlyWorkMonth(offset){
+  const [year, month] = monthlyWorkMonth.split('-').map(Number);
+  setMonthlyWorkMonth(fmtDateFull(new Date(year, month - 1 + offset, 1)).slice(0,7));
+}
+
+function monthlyWorkRows(taskList, memberId, month){
+  if(!memberId || !validMonthlyWorkMonth(month)) return [];
+  const dayInMonth = day => day.startsWith(month+'-');
+  const rows = [];
+  taskList.forEach(t=>{
+    if(String(t.assignee) !== String(memberId) || isTaskForDeletedProject(t)) return;
+    const start = datePartValue(t.start);
+    const deadline = datePartValue(t.end);
+    const done = taskCompletedDate(t);
+    const from = start || deadline;
+    const to = deadline || start;
+    const periodsOverlap = from && to && to >= from && from.slice(0,7) <= month && to.slice(0,7) >= month;
+    const created = !start && !deadline && !done ? datePartValue(t.createdAt) : '';
+    if(!periodsOverlap && !dayInMonth(done) && !dayInMonth(created)) return;
+    const sortDate = dayInMonth(done) ? done : (from && from > month+'-01' ? from : created || month+'-01');
+    rows.push({id:t.id, title:t.title || '제목 없음', context:taskContextLabel(t), start, deadline, done, created, status:normalizeTaskStatus(t.status), sortDate});
+  });
+  return rows.sort((a,b)=>a.sortDate.localeCompare(b.sortDate) || a.title.localeCompare(b.title, 'ko'));
+}
+
+function renderMonthlyWork(){
+  const input = document.getElementById('monthly-work-month');
+  const panel = document.getElementById('monthly-work-list');
+  const summary = document.getElementById('monthly-work-summary');
+  const download = document.getElementById('monthly-work-export');
+  if(!input || !panel || !summary || !download || !isMemberUser()) return;
+  if(input.value !== monthlyWorkMonth) input.value = monthlyWorkMonth;
+  const rows = monthlyWorkRows(tasks, selfId, monthlyWorkMonth);
+  const completed = rows.filter(row=>row.status === '완료').length;
+  download.disabled = !rows.length;
+  summary.textContent = '총 '+rows.length+'건 · 현재 완료 '+completed+'건';
+  panel.innerHTML = rows.map(row=>{
+    const dates = [
+      row.start && '시작 '+row.start,
+      row.deadline && '마감 '+row.deadline,
+      row.done && '완료 '+row.done,
+      row.created && '등록 '+row.created
+    ].filter(Boolean).join(' · ');
+    return '<div class="my-task-list-row monthly-work-record"><div class="my-task-list-main">'
+      + '<button type="button" class="monthly-work-title" '+uiActionAttrs([['showTask',[row.id]]], 'click', false)+'>'+escapeHtml(row.title)+'</button>'
+      + '<div class="my-task-list-meta">'+escapeHtml(row.context)+(dates ? ' · '+escapeHtml(dates) : '')+'</div></div>'
+      + '<span class="tag '+(STATUS_TAG[row.status] || 'tag-sub')+'">'+escapeHtml(row.status)+'</span></div>';
+  }).join('') || '<div class="empty">선택한 달에 해당하는 업무가 없습니다</div>';
+}
+
+function exportMonthlyWorkCSV(){
+  if(!isMemberUser() || !selfId) return;
+  const rows = monthlyWorkRows(tasks, selfId, monthlyWorkMonth);
+  if(!rows.length) return;
+  const headers = ['업무','연결 사업·제안','시작일','마감일','완료일','등록일(기간 미지정)','현재 상태'];
+  const safeCell = value => /^[\s\uFEFF]*[=+@-]|^[\t\r\n]/.test(value) ? "'"+value : value;
+  const csvRows = rows.map(row=>Object.fromEntries([
+    row.title,row.context,row.start,row.deadline,row.done,row.created,row.status
+  ].map((value,i)=>[headers[i],safeCell(value)])));
+  downloadTextFile('내_업무_'+monthlyWorkMonth+'.csv', rowsToCSV(csvRows,headers), 'text/csv;charset=utf-8');
 }
 
 function renderPersonalCurrentView(){
