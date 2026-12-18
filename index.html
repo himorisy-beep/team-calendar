@@ -171,6 +171,16 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#378ADD}
 .focus-mini-value{font-size:20px;font-weight:900}
 
 .personal-header{align-items:flex-start}
+.personal-project-controls{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+.personal-project-modes{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.career-project-note{font-size:12px;line-height:1.5;color:var(--text2);margin-bottom:10px}
+.career-project-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px}
+.career-project-card{min-width:0;padding:12px;border:.5px solid var(--border);border-radius:var(--r-sm);overflow-wrap:anywhere}
+.career-project-head{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.career-project-head .tag{flex:0 0 auto}
+.career-project-meta{color:var(--text2);margin-top:4px;font-size:12px;line-height:1.5}
+.career-project-assignments{list-style:none;padding:8px 0 0;margin:8px 0 0;border-top:.5px solid var(--border);font-size:12px;line-height:1.5}
+.career-project-assignments li+li{margin-top:6px}
 .personal-actions{margin-left:auto;display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end;min-width:0}
 .personal-tab-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
 .personal-work-toolbar{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px}
@@ -2056,12 +2066,17 @@ html[data-theme="dark"] .project-danger-zone .btn-danger-sm{background:transpare
   </div>
 
   <div class="card" id="my-project-wrap">
-    <div style="display:flex;align-items:center;justify-content:flex-end;gap:10px;flex-wrap:wrap;margin-bottom:12px">
-      <label class="header-check">
+    <div class="personal-project-controls">
+      <div class="personal-project-modes" aria-label="내 사업 보기">
+        <button type="button" class="chip active" id="personal-project-mode-details" aria-pressed="true" onclick="setPersonalProjectMode('details')">업무·일정</button>
+        <button type="button" class="chip" id="personal-project-mode-history" aria-pressed="false" onclick="setPersonalProjectMode('history')">참여 사업 이력</button>
+      </div>
+      <label class="header-check" id="personal-project-hide-completed-wrap">
         <input class="header-check-input" type="checkbox" id="personal-project-hide-completed" onchange="togglePersonalProjectHideCompleted(this.checked)"><span class="label-desktop">완료 내역 숨기기</span><span class="label-mobile">완료 숨김</span>
       </label>
     </div>
     <div id="my-project-list"></div>
+    <div id="my-project-history" style="display:none"></div>
   </div>
 </div>
 
@@ -2191,6 +2206,7 @@ let vm = ['cal','list'].includes(ls('calendarView')) ? ls('calendarView') : 'cal
     pvMode = 'projects',
     personalWorkView = ['list','matrix','monthly'].includes(ls('personalWorkView')) ? ls('personalWorkView') : 'list',
     calListMode = ['window','all'].includes(ls('calendarListMode')) ? ls('calendarListMode') : 'window';
+let personalProjectMode = 'details';
 let hideCompletedPersonalProjects = ls('personalHideCompletedProjects') !== 'N'; 
 let calScope = ['all','mine'].includes(ls('calendarScope')) ? ls('calendarScope') : 'all';
 const today = new Date(); 
@@ -7138,7 +7154,7 @@ function renderPersonalCurrentView(){
   if(workWrap) workWrap.style.display = pvMode === 'work' ? 'block' : 'none';
   if(projectWrap) projectWrap.style.display = pvMode === 'projects' ? 'block' : 'none';
 
-  if(pvMode === 'projects') renderMyProjectsList();
+  if(pvMode === 'projects') renderPersonalProjectView();
   else renderPersonalWorkView();
 }
 
@@ -7261,6 +7277,67 @@ function renderMyWorkOverview(){
     ${section('7일 내 마감 업무', upcomingTasks.length, upcomingHtml, '예정된 마감 업무가 없습니다')}
     ${section('긴급·중요 업무', urgentTasks.length, todoHtml, '긴급·중요 업무가 없습니다')}
   </div>`;
+}
+
+function setPersonalProjectMode(mode){
+  personalProjectMode = mode === 'history' ? 'history' : 'details';
+  renderPersonalProjectView();
+}
+
+function renderPersonalProjectView(){
+  const history = personalProjectMode === 'history';
+  ['details','history'].forEach(key=>{
+    const button = document.getElementById('personal-project-mode-'+key);
+    if(button){ button.classList.toggle('active', key === personalProjectMode); button.setAttribute('aria-pressed', String(key === personalProjectMode)); }
+  });
+  const detailsPanel = document.getElementById('my-project-list');
+  const historyPanel = document.getElementById('my-project-history');
+  const completedFilter = document.getElementById('personal-project-hide-completed-wrap');
+  if(detailsPanel) detailsPanel.style.display = history ? 'none' : '';
+  if(historyPanel) historyPanel.style.display = history ? '' : 'none';
+  if(completedFilter) completedFilter.style.display = history ? 'none' : '';
+  if(history) renderMyProjectHistory(historyPanel);
+  else renderMyProjectsList();
+}
+
+function personalProjectHistoryRows(assignmentList, projectList, memberId){
+  if(!memberId) return [];
+  const byId = new Map(projectList.filter(p=>!isDeletedProject(p) && !isProposalShadowProject(p)).map(p=>[p.id,p]));
+  const byProject = new Map();
+  assignmentList.forEach(a=>{
+    if(String(a.memberId) !== String(memberId)) return;
+    const project = byId.get(a.projectId);
+    if(!project) return;
+    if(!byProject.has(project.id)) byProject.set(project.id,{project, assignments:[]});
+    // Do not substitute the full project period or a record update time for dates of participation.
+    const start = datePartValue(a.assignedAtDate || a.appliedAtDate || a.startDate);
+    const end = datePartValue(assignEndDateValue(a));
+    const role = String(a.role || '').trim();
+    const rows = byProject.get(project.id).assignments;
+    if(!rows.some(row=>row.start === start && row.end === end && row.role === role)) rows.push({start, end, role});
+  });
+  const orderDate = a=>a.start || a.end || '';
+  return [...byProject.values()].map(entry=>{
+    entry.assignments.sort((a,b)=>orderDate(b).localeCompare(orderDate(a)));
+    return {...entry, sortDate:orderDate(entry.assignments[0]) || datePartValue(entry.project.start || entry.project.end)};
+  }).sort((a,b)=>b.sortDate.localeCompare(a.sortDate) || String(a.project.name || '').localeCompare(String(b.project.name || ''),'ko'));
+}
+
+function renderMyProjectHistory(container){
+  if(!container) return;
+  const rows = personalProjectHistoryRows(assigns, projects, selfId);
+  const period = (start,end)=> start || end ? (start || '미기록')+' ~ '+(end || '미기록') : '미기록';
+  const cards = rows.map(({project, assignments})=>{
+    const closed = isClosedProject(project);
+    return '<article class="career-project-card"><div class="career-project-head">'
+      + '<div class="proj-card-title">'+escapeHtml(project.name || '사업명 없음')+'</div>'
+      + '<span class="tag '+(closed ? 'tag-sub' : 'tag-work')+'">'+(closed ? '사업 완료' : '사업 진행·예정')+'</span></div>'
+      + '<div class="career-project-meta">전체 사업 기간: '+escapeHtml(period(datePartValue(project.start),datePartValue(project.end)))+'</div>'
+      + '<ul class="career-project-assignments">'+assignments.map(a=>'<li><strong>'+escapeHtml(a.role || '역할 미기록')
+        +'</strong><div class="career-project-meta">내 참여 기간: '+escapeHtml(period(a.start,a.end))+'</div></li>').join('')+'</ul></article>';
+  }).join('');
+  container.innerHTML = '<div class="career-project-note">참여 사업 '+rows.length+'건 · 시스템에 참여인력으로 등록된 사업을 보여줍니다.</div>'
+    + (cards ? '<div class="career-project-list">'+cards+'</div>' : '<div class="empty">등록된 참여 사업이 없습니다</div>');
 }
 
 function renderMyProjectsList(){
