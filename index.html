@@ -79,6 +79,12 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#378ADD}
 .toggle::after{content:'';position:absolute;width:14px;height:14px;background:#fff;border-radius:50%;top:2px;left:2px;transition:left .18s}
 .toggle.on::after{left:18px}
 .sub-row{display:none}.sub-row.show{display:block}
+/* Keep the subtype control and optional custom input clear of the next field. */
+#sub-row{margin-bottom:8px;min-width:0}
+#sub-row .fl,#ev-sub{display:block}
+@media(max-width:680px){
+  #modal-body #ev-sub{width:100%;min-height:36px;border-width:1px}
+}
 .filter-chips{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px}
 .empty{padding:2rem;text-align:center;color:var(--text3);font-size:13px}
 .cal-grid{display:grid;grid-template-columns:repeat(7, 1fr);gap:1px;background:var(--border);border:.5px solid var(--border);border-radius:var(--r);overflow:hidden; width:100%;}
@@ -7591,7 +7597,7 @@ function getEventFormHTML(isEdit) {
     <option value="offsite">외근</option>
     <option value="personal">개인</option>
   </select></div></div>
-  <div class="sub-row" id="sub-row"><div class="fl">세부 유형</div><select id="ev-sub" onchange="onSubChange()"></select><div id="sub-custom" style="display:none;margin-top:5px"><input type="text" id="ev-sub-txt" placeholder="입력"></div></div>
+  <div class="sub-row" id="sub-row"><label class="fl" for="ev-sub">세부 유형</label><select id="ev-sub" onchange="onSubChange()"></select><div id="sub-custom" style="display:none;margin-top:5px"><input type="text" id="ev-sub-txt" placeholder="입력"></div></div>
   <div class="form-row full" id="ev-proj-row"><div><div class="fl">일정 연결</div><div class="task-context-selects"><select id="ev-context-type" onchange="onEventContextTypeChange()"><option value="project"${contextType==='project'?' selected':''}>사업</option><option value="proposal"${contextType==='proposal'?' selected':''}>제안</option><option value="none"${contextType==='none'?' selected':''}>연결 없음</option></select><select id="ev-proj" style="display:${contextType==='project'?'block':'none'}"><option value="">— 없음</option>${pOpts}</select><select id="ev-proposal" style="display:${contextType==='proposal'?'block':'none'}"><option value="">— 없음</option>${proposalOpts}</select></div></div></div>
   <div class="toggle-row" id="pub-row"><div class="toggle on" id="pub-toggle" onclick="this.classList.toggle('on')"></div><span style="font-size:13px;color:var(--text2)">팀 캘린더 공유</span></div>
   <div id="personal-help" class="ui-form-caution" style="display:none;margin:-3px 0 10px">개인 일정은 앱에서 본인에게만 표시됩니다.</div>
