@@ -7335,12 +7335,14 @@ function renderMyProjectHistory(container){
   const period = (start,end)=> start || end ? (start || '미기록')+' ~ '+(end || '미기록') : '미기록';
   const cards = rows.map(({project, assignments})=>{
     const closed = isClosedProject(project);
+    const projectEnd = datePartValue(project.end);
     return '<article class="career-project-card"><div class="career-project-head">'
       + '<div class="proj-card-title">'+escapeHtml(project.name || '사업명 없음')+'</div>'
       + '<span class="tag '+(closed ? 'tag-sub' : 'tag-work')+'">'+(closed ? '사업 완료' : '사업 진행·예정')+'</span></div>'
-      + '<div class="career-project-meta">전체 사업 기간: '+escapeHtml(period(datePartValue(project.start),datePartValue(project.end)))+'</div>'
+      + '<div class="career-project-meta">전체 사업 기간: '+escapeHtml(period(datePartValue(project.start),projectEnd))+'</div>'
       + '<ul class="career-project-assignments">'+assignments.map(a=>'<li><strong>'+escapeHtml(a.role || '역할 미기록')
-        +'</strong><div class="career-project-meta">내 참여 기간: '+escapeHtml(period(a.start,a.end))+'</div></li>').join('')+'</ul></article>';
+        +'</strong><div class="career-project-meta">내 참여 기간: '+escapeHtml(period(a.start,a.end || projectEnd))
+        +(!a.end && projectEnd ? ' (사업 종료일 기준)' : '')+'</div></li>').join('')+'</ul></article>';
   }).join('');
   container.innerHTML = '<div class="career-project-note">참여 사업 '+rows.length+'건 · 시스템에 참여인력으로 등록된 사업을 보여줍니다.</div>'
     + (cards ? '<div class="career-project-list">'+cards+'</div>' : '<div class="empty">등록된 참여 사업이 없습니다</div>');
