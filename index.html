@@ -3472,6 +3472,14 @@ function renderHome(){
     .filter(t => t.end && !isOverdue(t) && fmtDateFull(t.end) === todayKey)
     .sort(taskDueSort);
 
+  const todayOngoingTasks = activeTasks
+    .filter(t => {
+      const start = fmtDateFull(t.start);
+      const end = fmtDateFull(t.end);
+      return start && (end ? start <= todayKey && todayKey < end : !t.end && start === todayKey);
+    })
+    .sort(taskDueSort);
+
   const todayDueProposals = homeProposalPool
     .filter(p => p.deadline && fmtDateFull(p.deadline) === todayKey)
     .map(p => ({...p, _d:parseDateSafely(p.deadline)}))
@@ -3556,6 +3564,14 @@ function renderHome(){
     badge:TL[e.type] || '일정',
     badgeClass:e.type === 'meeting' ? 'blue' : 'green',
     onClick:[["showEv", [e.id]]]
+  }));
+
+  const todayOngoingRows = todayOngoingTasks.map(t => ({
+    title:t.title || '업무',
+    meta:`업무 · ${taskContextLabel(t, '연결 없음')} · ${t.end ? '마감 '+fmtDate(t.end) : '마감 미정'}`,
+    dot:'#378ADD',
+    onClick:[["showTask", [t.id]]],
+    quickDone:t.id
   }));
 
   const weekDueRows = [
@@ -3645,6 +3661,7 @@ function renderHome(){
       {label:'지연', value:overdueTasks.length, danger:overdueTasks.length>0, title:'마감 초과 업무'},
       {label:'마감', value:todayDueTasks.length + todayDueProposals.length, title:'오늘 마감 업무·제안'},
       {label:'일정', value:todayEvents.length, title:'오늘 일정'},
+      {label:'진행', value:todayOngoingTasks.length, title:'오늘 진행 기간에 해당하는 업무'},
       {label:'주간', value:weekDueTasks.length + weekDueProposals.length, title:'이번 주 마감'}
     ];
     todayKpiEl.innerHTML = kpis
@@ -3657,7 +3674,7 @@ function renderHome(){
     <div class="today-section-grid">
       ${sectionCard('1. 지연 업무', overdueRows, '지연 업무가 없습니다')}
       ${sectionCard('2. 오늘 마감', todayDueRows, '오늘 마감인 업무나 제안이 없습니다')}
-      ${sectionCard('3. 오늘 일정', todayEventRows, '오늘 일정이 없습니다')}
+      ${sectionCard('3. 오늘 일정·업무', [...todayEventRows, ...todayOngoingRows], '오늘 일정이나 진행할 업무가 없습니다')}
       ${sectionCard('4. 이번 주 마감', weekDueRows, '이번 주 마감 항목이 없습니다')}
     </div>
 
