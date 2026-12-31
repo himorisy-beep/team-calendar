@@ -179,6 +179,7 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:#378ADD}
 .personal-header{align-items:flex-start}
 .personal-project-controls{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:12px}
 .personal-project-modes{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.career-export{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;font-size:12px}.career-export input{width:88px}
 .career-project-note{font-size:12px;line-height:1.5;color:var(--text2);margin-bottom:10px}
 .career-project-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:10px}
 .career-project-card{min-width:0;padding:12px;border:.5px solid var(--border);border-radius:var(--r-sm);overflow-wrap:anywhere}
@@ -7346,6 +7347,34 @@ function personalProjectHistoryRows(assignmentList, projectList, memberId){
   }).sort((a,b)=>b.sortDate.localeCompare(a.sortDate) || String(a.project.name || '').localeCompare(String(b.project.name || ''),'ko'));
 }
 
+function projectHistoryExportRows(entries, year = ''){
+  return entries.flatMap(({project, assignments})=>assignments.flatMap(a=>{
+    const projectStart = datePartValue(project.start);
+    const projectEnd = datePartValue(project.end);
+    const end = a.end || projectEnd;
+    const lo = year+'-01-01', hi = year+'-12-31';
+    if(year && (!a.start && !end || a.start && end && a.start > end
+      || (a.start || end) > hi || (end || a.start) < lo)) return [];
+    return [[project.name || '사업명 없음', a.role, projectStart, projectEnd,
+      a.start, end, !a.end && projectEnd ? '사업 종료일 기준' : '',
+      ...(year ? [a.start ? (a.start < lo ? lo : a.start) : '', end ? (end > hi ? hi : end) : ''] : [])]];
+  }));
+}
+
+function downloadProjectHistory(){
+  const year = document.getElementById('career-export-year')?.value.trim() || '';
+  if(year && !/^[1-9][0-9]{3}$/.test(year)){ showToast('연도는 네 자리로 입력해주세요'); return; }
+  const rows = projectHistoryExportRows(personalProjectHistoryRows(assigns, projects, selfId), year);
+  if(!rows.length){ showToast('내려받을 참여 사업이 없습니다'); return; }
+  const headers = ['사업명','역할','전체 사업 시작일','전체 사업 종료일','내 참여 시작일','내 참여 종료일','종료일 근거',
+    ...(year ? [year+'년 참여 시작일',year+'년 참여 종료일'] : [])];
+  const html = '<html><head><meta charset="utf-8"></head><body><table><thead><tr>'
+    + headers.map(v=>'<th>'+escapeHtml(v)+'</th>').join('')+'</tr></thead><tbody>'
+    + rows.map(row=>'<tr>'+row.map(v=>'<td style="mso-number-format:&quot;\\@&quot;">'+escapeHtml(v)+'</td>').join('')+'</tr>').join('')
+    + '</tbody></table></body></html>';
+  downloadTextFile('참여_사업_이력_'+(year || '전체')+'.xls', '\ufeff'+html, 'application/vnd.ms-excel;charset=utf-8');
+}
+
 function renderMyProjectHistory(container){
   if(!container) return;
   const rows = personalProjectHistoryRows(assigns, projects, selfId);
@@ -7361,7 +7390,11 @@ function renderMyProjectHistory(container){
         +'</strong><div class="career-project-meta">내 참여 기간: '+escapeHtml(period(a.start,a.end || projectEnd))
         +(!a.end && projectEnd ? ' (사업 종료일 기준)' : '')+'</div></li>').join('')+'</ul></article>';
   }).join('');
-  container.innerHTML = '<div class="career-project-note">참여 사업 '+rows.length+'건 · 시스템에 참여인력으로 등록된 사업을 보여줍니다.</div>'
+  const exportYear = container.querySelector('#career-export-year')?.value || '';
+  container.innerHTML = '<div class="career-export"><label for="career-export-year">내보낼 연도</label> '
+    + '<input id="career-export-year" type="text" inputmode="numeric" maxlength="4" placeholder="전체" value="'+escapeAttr(exportYear)+'"> '
+    + '<button type="button" class="btn btn-secondary btn-sm" onclick="downloadProjectHistory()"'+(rows.length?'':' disabled')+'>엑셀 다운로드</button></div>'
+    + '<div class="career-project-note">참여 사업 '+rows.length+'건 · 시스템에 참여인력으로 등록된 사업을 보여줍니다.</div>'
     + (cards ? '<div class="career-project-list">'+cards+'</div>' : '<div class="empty">등록된 참여 사업이 없습니다</div>');
 }
 
