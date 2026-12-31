@@ -7391,6 +7391,57 @@ function downloadProjectHistory(){
   downloadTextFile('참여_사업_이력_'+(year || '전체')+'.xls', '\ufeff'+html, 'application/vnd.ms-excel;charset=utf-8');
 }
 
+function careerWorkbookSheets(entries){
+  const columns=['사업명','역할','전체 사업 시작일','전체 사업 종료일','내 참여 시작일','내 참여 종료일','종료일 근거'];
+  const totals=entries.map(entry=>{
+    const rows=projectHistoryExportRows([entry]);
+    const stack=i=>rows.map(row=>row[i] || '—').join('\n');
+    return [rows[0][0],stack(1),rows[0][2],rows[0][3],stack(4),stack(5),stack(6)];
+  });
+  return [{name:'전체 이력',rows:[columns,...totals]},...projectHistoryExportYears(entries).map(y=>({
+    name:y+'년',rows:[[...columns,y+'년 참여 시작일',y+'년 참여 종료일'],...projectHistoryExportRows(entries,y)]
+  }))];
+}
+
+function careerWorkbookBytes(sheets){
+  const esc=v=>String(v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\uFFFE\uFFFF]/g,'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c]));
+  const ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main';
+  const rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships';
+  const wrapRel=x=>'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'+x+'</Relationships>';
+  const part=(path,type)=>'<Override PartName="/xl/'+path+'" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.'+type+'+xml"/>';
+  const link=(id,type,target)=>'<Relationship Id="'+id+'" Type="'+rel+'/'+type+'" Target="'+target+'"/>';
+  const sheetPath=i=>'worksheets/sheet'+(i+1)+'.xml';
+  const files={
+    '[Content_Types].xml':'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'+part('workbook.xml','sheet.main')+part('styles.xml','styles')+sheets.map((_,i)=>part(sheetPath(i),'worksheet')).join('')+'</Types>',
+    '_rels/.rels':wrapRel(link('rId1','officeDocument','xl/workbook.xml')),
+    'xl/workbook.xml':'<workbook xmlns="'+ns+'" xmlns:r="'+rel+'"><sheets>'+sheets.map((x,i)=>'<sheet name="'+esc(x.name)+'" sheetId="'+(i+1)+'" r:id="rId'+(i+1)+'"/>').join('')+'</sheets></workbook>',
+    'xl/_rels/workbook.xml.rels':wrapRel(sheets.map((_,i)=>link('rId'+(i+1),'worksheet',sheetPath(i))).join('')+link('rIdStyles','styles','styles.xml')),
+    'xl/styles.xml':'<styleSheet xmlns="'+ns+'"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders><cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="1"><xf xfId="0" applyAlignment="1"><alignment wrapText="1" vertical="top"/></xf></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>'
+  };
+  sheets.forEach((x,i)=>{files['xl/'+sheetPath(i)]='<worksheet xmlns="'+ns+'"><cols><col min="1" max="1" width="55" customWidth="1"/><col min="2" max="9" width="22" customWidth="1"/></cols><sheetData>'+x.rows.map((row,j)=>'<row r="'+(j+1)+'">'+row.map((v,k)=>'<c r="'+String.fromCharCode(65+k)+(j+1)+'" t="inlineStr"><is><t xml:space="preserve">'+esc(v)+'</t></is></c>').join('')+'</row>').join('')+'</sheetData></worksheet>';});
+  // A small uncompressed ZIP for the XLSX package.
+  const encoder=new TextEncoder(), chunks=[], index=[];
+  const block=(length,fields)=>{const bytes=new Uint8Array(length), view=new DataView(bytes.buffer);fields.forEach(([at,value,size])=>size===4?view.setUint32(at,value,true):view.setUint16(at,value,true));return bytes;};
+  let offset=0, indexSize=0;
+  for(const [path,xml] of Object.entries(files)){
+    const name=encoder.encode(path), bytes=encoder.encode(xml);
+    let crc=0xffffffff;
+    for(const byte of bytes){crc^=byte;for(let bit=0;bit<8;bit++)crc=(crc>>>1)^(crc&1?0xedb88320:0);}
+    crc^=0xffffffff;
+    const local=block(30,[[0,0x04034b50,4],[4,20],[12,33],[14,crc,4],[18,bytes.length,4],[22,bytes.length,4],[26,name.length]]);
+    const central=block(46,[[0,0x02014b50,4],[4,20],[6,20],[14,33],[16,crc,4],[20,bytes.length,4],[24,bytes.length,4],[28,name.length],[42,offset,4]]);
+    chunks.push(local,name,bytes);index.push(central,name);
+    offset+=local.length+name.length+bytes.length;indexSize+=central.length+name.length;
+  }
+  return [...chunks,...index,block(22,[[0,0x06054b50,4],[8,index.length/2],[10,index.length/2],[12,indexSize,4],[16,offset,4]])];
+}
+
+function downloadProjectHistoryWorkbook(){
+  const entries=personalProjectHistoryRows(assigns,projects,selfId);
+  if(!entries.length){showToast('내려받을 참여 사업이 없습니다');return;}
+  downloadTextFile('참여_사업_이력_연도별.xlsx',careerWorkbookBytes(careerWorkbookSheets(entries)),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+}
+
 function renderMyProjectHistory(container){
   if(!container) return;
   const rows = personalProjectHistoryRows(assigns, projects, selfId);
@@ -7412,7 +7463,8 @@ function renderMyProjectHistory(container){
     + '<select id="career-export-year"><option value="">전체</option>'
     + years.map(year=>'<option value="'+year+'"'+(year === exportYear ? ' selected' : '')+'>'+year+'년</option>').join('')
     + '</select> '
-    + '<button type="button" class="btn btn-secondary btn-sm" onclick="downloadProjectHistory()"'+(rows.length?'':' disabled')+'>엑셀 다운로드</button></div>'
+    + '<button type="button" class="btn btn-secondary btn-sm" onclick="downloadProjectHistory()"'+(rows.length?'':' disabled')+'>엑셀 다운로드</button> '
+    + '<button type="button" class="btn btn-secondary btn-sm" onclick="downloadProjectHistoryWorkbook()"'+(rows.length?'':' disabled')+'>연도별 시트 다운로드</button></div>'
     + '<div class="career-project-note">참여 사업 '+rows.length+'건 · 시스템에 참여인력으로 등록된 사업을 보여줍니다.</div>'
     + (cards ? '<div class="career-project-list">'+cards+'</div>' : '<div class="empty">등록된 참여 사업이 없습니다</div>');
 }
@@ -8741,7 +8793,7 @@ function renderSettingsDiagnostics(){
   box.innerHTML=`<div class="diagnostic-grid">${stats.map(([l,v])=>`<div class="diagnostic-card"><div class="diagnostic-label">${escapeHtml(l)}</div><div class="diagnostic-value">${escapeHtml(v)}</div></div>`).join('')}</div><div class="diagnostic-list">${healthHtml}${saveHealthHtml}</div>${errors.length?`<div style="font-size:12px;color:#A32D2D;line-height:1.5;margin-top:10px">오류 ${errors.length}건이 있습니다. Firestore Rules와 users/{uid}.memberId/role/active 값을 확인하세요.</div>`:`<div style="font-size:12px;color:var(--text2);line-height:1.5;margin-top:10px">읽기 동기화 상태입니다. 저장 권한은 별도이며, 변경 이력·알림 저장 상태는 이 접속 중 실행한 결과만 표시합니다.</div>`}`;
 }
 function csvEscape(value){ const str=String(value??''); return /[",\n\r]/.test(str)?`"${str.replace(/"/g,'""')}"`:str; }
-function downloadTextFile(filename,text,mime){ const blob=new Blob([text],{type:mime||'text/plain;charset=utf-8'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download=filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),500); }
+function downloadTextFile(filename,text,mime){ const blob=new Blob(Array.isArray(text) ? text : [text],{type:mime||'text/plain;charset=utf-8'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download=filename; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(url),500); }
 function rowsToCSV(rows,headers){ const head=headers.map(csvEscape).join(','); const body=rows.map(row=>headers.map(h=>csvEscape(row[h])).join(',')).join('\n'); return '\ufeff'+head+(body?'\n'+body:''); }
 function exportCSV(type){
   if(!requireManager()) return; const now=new Date().toISOString().slice(0,10); let rows=[], headers=[];
